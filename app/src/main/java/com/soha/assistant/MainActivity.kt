@@ -14,22 +14,52 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Locale
+import java.util.concurrent.Executors
 
 class MainActivity : Activity(), TextToSpeech.OnInitListener {
+
     private lateinit var status: TextView
     private lateinit var transcript: TextView
     private lateinit var listenButton: Button
+
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
+
     private val audioPermissionRequest = 1001
+    private val executor = Executors.newSingleThreadExecutor()
+
+    private val conversation = JSONArray().apply {
+        put(JSONObject().apply {
+            put("role", "system")
+            put(
+                "content",
+                """
+                তোমার নাম SOHA।
+                তুমি একজন বন্ধুসুলভ, ভদ্র ও বুদ্ধিমান AI সহকারী।
+                ব্যবহারকারীর সঙ্গে স্বাভাবিকভাবে কথা বলবে।
+                বাংলা, Banglish, Hindi এবং English বুঝতে চেষ্টা করবে।
+                ব্যবহারকারীকে তুমি অথবা আপনি বলে সম্বোধন করতে পারবে।
+                উত্তর সংক্ষিপ্ত, পরিষ্কার ও প্রাসঙ্গিক রাখবে।
+                ব্যবহারকারীর অনুমতি ছাড়া কোনো কাজ করার দাবি করবে না।
+                নিজের পরিচয় SOHA হিসেবেই দেবে।
+                """.trimIndent()
+            )
+        })
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
         tts = TextToSpeech(this, this)
         buildScreen()
+
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            status.text = "এই ডিভাইসে Speech Recognition service পাওয়া যায়নি।"
+            status.text = "এই ডিভাইসে Speech Recognition পাওয়া যায়নি।"
             listenButton.isEnabled = false
         }
     }
@@ -40,89 +70,252 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(28, 48, 28, 28)
         }
+
         root.addView(TextView(this).apply {
-            text = "SOHA"; textSize = 34f; gravity = Gravity.CENTER
+            text = "SOHA"
+            textSize = 34f
+            gravity = Gravity.CENTER
         })
+
         status = TextView(this).apply {
             text = "আমি SOHA। কথা বলতে নিচের বোতাম চাপুন।"
-            textSize = 18f; gravity = Gravity.CENTER; setPadding(0, 24, 0, 24)
+            textSize = 18f
+            gravity = Gravity.CENTER
+            setPadding(0, 24, 0, 24)
         }
+
         transcript = TextView(this).apply {
-            text = "আপনার কথা এখানে দেখা যাবে।"; textSize = 20f; setPadding(12, 18, 12, 18)
+            text = "আপনার কথা এখানে দেখা যাবে।"
+            textSize = 20f
+            setPadding(12, 18, 12, 18)
         }
+
         listenButton = Button(this).apply {
-            text = "কথা বলুন"; textSize = 18f
+            text = "কথা বলুন"
+            textSize = 18f
             setOnClickListener { checkPermissionAndListen() }
         }
+
         val speak = Button(this).apply {
             text = "লেখাটি পড়ে শোনাও"
             setOnClickListener {
-                tts?.speak(transcript.text.toString(), TextToSpeech.QUEUE_FLUSH, null, "soha-tts")
+                tts?.speak(
+                    transcript.text.toString(),
+                    TextToSpeech.QUEUE_FLUSH,
+                    null,
+                    "soha-tts"
+                )
             }
         }
+
         root.addView(status)
         root.addView(listenButton)
         root.addView(speak)
         root.addView(transcript)
-        setContentView(ScrollView(this).apply { addView(root) })
+
+        setContentView(ScrollView(this).apply {
+            addView(root)
+        })
     }
 
     private fun checkPermissionAndListen() {
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), audioPermissionRequest)
-        } else startListening()
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(
+                arrayOf(Manifest.permission.RECORD_AUDIO),
+                audioPermissionRequest
+            )
+        } else {
+            startListening()
+        }
     }
 
     private fun startListening() {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            status.text = "Speech Recognition service পাওয়া যায়নি।"; return
+            status.text = "Speech Recognition পাওয়া যায়নি।"
+            return
         }
+
         recognizer?.destroy()
+
         recognizer = SpeechRecognizer.createSpeechRecognizer(this).also { sr ->
             sr.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) { status.text = "শুনছি..." }
-                override fun onBeginningOfSpeech() { status.text = "আপনার কথা শুনছি..." }
+
+                override fun onReadyForSpeech(params: Bundle?) {
+                    status.text = "শুনছি..."
+                }
+
+                override fun onBeginningOfSpeech() {
+                    status.text = "আপনার কথা শুনছি..."
+                }
+
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() { status.text = "প্রক্রিয়া করা হচ্ছে..." }
-                override fun onError(error: Int) { status.text = "শোনা যায়নি (ত্রুটি: $error)। আবার চেষ্টা করুন।" }
-                override fun onResults(results: Bundle?) {
-                    val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        ?.firstOrNull().orEmpty()
-                    transcript.text = spoken.ifBlank { "কোনো কথা শনাক্ত হয়নি।" }
-                    status.text = "শোনা শেষ।"
-                    if (spoken.isNotBlank()) {
-                        tts?.speak("আপনি বলেছেন, $spoken", TextToSpeech.QUEUE_FLUSH, null, "soha-reply")
-                    }
+
+                override fun onEndOfSpeech() {
+                    status.text = "আপনার কথা বুঝছি..."
                 }
+
+                override fun onError(error: Int) {
+                    status.text = "শোনা যায়নি। আবার চেষ্টা করুন।"
+                }
+
+                override fun onResults(results: Bundle?) {
+                    val spoken = results
+                        ?.getStringArrayList(
+                            SpeechRecognizer.RESULTS_RECOGNITION
+                        )
+                        ?.firstOrNull()
+                        .orEmpty()
+
+                    if (spoken.isBlank()) {
+                        status.text = "কোনো কথা শনাক্ত হয়নি।"
+                        return
+                    }
+
+                    transcript.text = "আপনি: $spoken"
+                    askSoha(spoken)
+                }
+
                 override fun onPartialResults(partialResults: Bundle?) {}
                 override fun onEvent(eventType: Int, params: Bundle?) {}
             })
         }
+
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+            )
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "bn-BD")
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "bn-BD")
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
         }
+
         recognizer?.startListening(intent)
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == audioPermissionRequest && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+    private fun askSoha(userMessage: String) {
+        status.text = "SOHA উত্তর তৈরি করছে..."
+
+        executor.execute {
+            try {
+                conversation.put(JSONObject().apply {
+                    put("role", "user")
+                    put("content", userMessage)
+                })
+
+                val connection = URL(
+                    "https://ai-gateway.kilo.ai/api/v1/chat/completions"
+                ).openConnection() as HttpURLConnection
+
+                connection.requestMethod = "POST"
+                connection.connectTimeout = 20000
+                connection.readTimeout = 60000
+                connection.doOutput = true
+                connection.setRequestProperty(
+                    "Content-Type",
+                    "application/json"
+                )
+
+                val request = JSONObject().apply {
+                    put("model", "recursive/flint-v1.1:free")
+                    put("messages", conversation)
+                    put("max_tokens", 700)
+                    put("stream", false)
+                }
+
+                connection.outputStream.use { output ->
+                    output.write(request.toString().toByteArray(Charsets.UTF_8))
+                }
+
+                val responseCode = connection.responseCode
+                val responseStream = if (responseCode in 200..299) {
+                    connection.inputStream
+                } else {
+                    connection.errorStream
+                }
+
+                val responseText = responseStream
+                    ?.bufferedReader()
+                    ?.use { it.readText() }
+                    .orEmpty()
+
+                connection.disconnect()
+
+                if (responseCode !in 200..299) {
+                    throw Exception("সার্ভার Error $responseCode: $responseText")
+                }
+
+                val json = JSONObject(responseText)
+                val answer = json
+                    .getJSONArray("choices")
+                    .getJSONObject(0)
+                    .getJSONObject("message")
+                    .optString("content")
+                    .trim()
+
+                if (answer.isBlank()) {
+                    throw Exception("AI থেকে কোনো উত্তর পাওয়া যায়নি।")
+                }
+
+                conversation.put(JSONObject().apply {
+                    put("role", "assistant")
+                    put("content", answer)
+                })
+
+                runOnUiThread {
+                    transcript.text = "আপনি: $userMessage\n\nSOHA: $answer"
+                    status.text = "SOHA প্রস্তুত।"
+                    tts?.speak(
+                        answer,
+                        TextToSpeech.QUEUE_FLUSH,
+                        null,
+                        "soha-reply"
+                    )
+                }
+
+            } catch (e: Exception) {
+                runOnUiThread {
+                    status.text = "AI সংযোগ সমস্যা: ${e.message}"
+                }
+            }
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(
+            requestCode,
+            permissions,
+            grantResults
+        )
+
+        if (requestCode == audioPermissionRequest &&
+            grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+        ) {
             startListening()
         } else if (requestCode == audioPermissionRequest) {
-            status.text = "মাইক্রোফোন অনুমতি ছাড়া ভয়েস ইনপুট কাজ করবে না।"
+            status.text = "মাইক্রোফোন অনুমতি প্রয়োজন।"
         }
     }
 
     override fun onInit(result: Int) {
         if (result == TextToSpeech.SUCCESS) {
-            val languageResult = tts?.setLanguage(Locale.forLanguageTag("bn-BD"))
+            val languageResult = tts?.setLanguage(
+                Locale.forLanguageTag("bn-BD")
+            )
+
             if (languageResult == TextToSpeech.LANG_MISSING_DATA ||
-                languageResult == TextToSpeech.LANG_NOT_SUPPORTED) {
-                status.text = "এই ফোনে বাংলা TTS voice ইনস্টল/সমর্থিত নয়।"
+                languageResult == TextToSpeech.LANG_NOT_SUPPORTED
+            ) {
+                if (::status.isInitialized) {
+                    status.text = "এই ফোনে বাংলা TTS voice সমর্থিত নয়।"
+                }
             }
         }
     }
@@ -131,6 +324,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         recognizer?.destroy()
         tts?.stop()
         tts?.shutdown()
+        executor.shutdownNow()
         super.onDestroy()
     }
 }
