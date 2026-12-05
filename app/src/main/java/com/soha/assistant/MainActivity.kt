@@ -14,6 +14,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.openwakeword.OpenWakeWord
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -29,8 +30,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
+    private var wakeWordDetector: OpenWakeWord? = null
 
     private val audioPermissionRequest = 1001
+    private val wakeWordPermissionRequest = 1002
     private val executor = Executors.newSingleThreadExecutor()
 
     private val conversation = JSONArray().apply {
@@ -110,12 +113,85 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         root.addView(status)
         root.addView(listenButton)
+        root.addView(Button(this).apply {
+            text = "Hey Jarvis চালু করুন"
+            setOnClickListener { checkPermissionAndStartWakeWord() }
+        })
+        root.addView(Button(this).apply {
+            text = "Wake Word বন্ধ করুন"
+            setOnClickListener { stopWakeWordDetection() }
+        })
         root.addView(speak)
         root.addView(transcript)
 
         setContentView(ScrollView(this).apply {
             addView(root)
         })
+    }
+
+
+    private fun checkPermissionAndStartWakeWord() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(
+                arrayOf(Manifest.permission.RECORD_AUDIO),
+                wakeWordPermissionRequest
+            )
+        } else {
+            startWakeWordDetection()
+        }
+    }
+
+    private fun startWakeWordDetection() {
+        if (wakeWordDetector != null) {
+            status.text = "Hey Jarvis ইতিমধ্যে চালু আছে।"
+            return
+        }
+
+        try {
+            val detector = OpenWakeWord.Builder(this)
+                .setModel(OpenWakeWord.BuiltInModel.HEY_JARVIS)
+                .setThreshold(0.5f)
+                .build()
+
+            wakeWordDetector = detector
+
+            detector.start { score ->
+                runOnUiThread {
+                    status.text = "Hey Jarvis শনাক্ত হয়েছে! স্কোর: ${
+                        "%.2f".format(Locale.US, score)
+                    }"
+                }
+            }
+
+            status.text = "Hey Jarvis শুনছি..."
+        } catch (e: Exception) {
+            wakeWordDetector = null
+            status.text = "Wake Word চালু করা যায়নি: ${e.message}"
+        }
+    }
+
+    private fun stopWakeWordDetection() {
+        val detector = wakeWordDetector
+        if (detector == null) {
+            status.text = "Wake Word আগে থেকেই বন্ধ আছে।"
+            return
+        }
+
+        wakeWordDetector = null
+
+        try {
+            detector.stop()
+        } catch (_: Exception) {
+        }
+
+        try {
+            detector.release()
+        } catch (_: Exception) {
+        }
+
+        status.text = "Wake Word বন্ধ করা হয়েছে।"
     }
 
     private fun checkPermissionAndListen() {
@@ -295,7 +371,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             grantResults
         )
 
-        if (requestCode == audioPermissionRequest &&
+        if (requestCode == wakeWordPermissionRequest &&
+            grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+        ) {
+            startWakeWordDetection()
+        } else if (requestCode == wakeWordPermissionRequest) {
+            status.text = "Wake Word ব্যবহারের জন্য মাইক্রোফোন অনুমতি প্রয়োজন।"
+        } else if (requestCode == audioPermissionRequest &&
             grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
         ) {
             startListening()
@@ -321,6 +403,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
+        stopWakeWordDetection()
         recognizer?.destroy()
         tts?.stop()
         tts?.shutdown()
