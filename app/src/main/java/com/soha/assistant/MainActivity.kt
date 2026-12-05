@@ -213,6 +213,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
 
+        if (wakeWordDetector != null) {
+            stopWakeWordDetection()
+        }
+
         recognizer?.destroy()
 
         recognizer = SpeechRecognizer.createSpeechRecognizer(this).also { sr ->
@@ -234,7 +238,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
 
                 override fun onError(error: Int) {
-                    status.text = "শোনা যায়নি। আবার চেষ্টা করুন।"
+                    status.text = when (error) {
+                        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "ইন্টারনেট সংযোগের সময় শেষ হয়েছে।"
+                        SpeechRecognizer.ERROR_NETWORK -> "Speech Recognition নেটওয়ার্ক সমস্যা।"
+                        SpeechRecognizer.ERROR_AUDIO -> "মাইক্রোফোন থেকে অডিও পাওয়া যাচ্ছে না।"
+                        SpeechRecognizer.ERROR_SERVER -> "Speech Recognition সার্ভার সমস্যা।"
+                        SpeechRecognizer.ERROR_CLIENT -> "Speech Recognition বন্ধ হয়েছে। আবার চেষ্টা করুন।"
+                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "কোনো কথা শোনা যায়নি। আবার বলুন।"
+                        SpeechRecognizer.ERROR_NO_MATCH -> "আপনার কথা বুঝতে পারেনি। স্পষ্ট করে বলুন।"
+                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "মাইক্রোফোন ব্যস্ত। একটু পরে চেষ্টা করুন।"
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "মাইক্রোফোন অনুমতি দেওয়া নেই।"
+                        SpeechRecognizer.ERROR_TOO_MANY_REQUESTS -> "অনেকবার চেষ্টা হয়েছে। একটু অপেক্ষা করুন।"
+                        else -> "Speech Recognition Error: $error"
+                    }
                 }
 
                 override fun onResults(results: Bundle?) {
