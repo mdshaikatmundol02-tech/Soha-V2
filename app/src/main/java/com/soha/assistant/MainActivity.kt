@@ -36,7 +36,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val wakeWordPermissionRequest = 1002
     private val executor = Executors.newSingleThreadExecutor()
 
-    private val conversation = JSONArray().apply {
+    private var conversation = JSONArray().apply {
         put(JSONObject().apply {
             put("role", "system")
             put(
@@ -59,6 +59,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         super.onCreate(savedInstanceState)
 
         tts = TextToSpeech(this, this)
+        loadConversation()
         buildScreen()
 
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
@@ -288,6 +289,29 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         recognizer?.startListening(intent)
     }
 
+
+    private fun loadConversation() {
+        val saved = getSharedPreferences("soha_memory", MODE_PRIVATE)
+            .getString("conversation", null) ?: return
+
+        try {
+            val restored = JSONArray(saved)
+            if (restored.length() > 0 &&
+                restored.optJSONObject(0)?.optString("role") == "system"
+            ) {
+                conversation = restored
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun saveConversation() {
+        getSharedPreferences("soha_memory", MODE_PRIVATE)
+            .edit()
+            .putString("conversation", conversation.toString())
+            .apply()
+    }
+
     private fun askSoha(userMessage: String) {
         status.text = "SOHA উত্তর তৈরি করছে..."
 
@@ -297,6 +321,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     put("role", "user")
                     put("content", userMessage)
                 })
+                saveConversation()
 
                 val connection = URL(
                     "https://ai-gateway.kilo.ai/api/v1/chat/completions"
@@ -356,6 +381,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     put("role", "assistant")
                     put("content", answer)
                 })
+                saveConversation()
 
                 runOnUiThread {
                     transcript.text = "আপনি: $userMessage\n\nSOHA: $answer"
